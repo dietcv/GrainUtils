@@ -5,7 +5,8 @@ categories:: UGens>Granular
 
 description::
 You can use SchedulerBurst to schedule sub-sample accurate events triggered from the language.
-SchedulerBurst needs an initial trigger, a duration and the number of cycles per measure as inputs and outputs phases, triggers, rates and sub-sample offsets.
+SchedulerBurst needs an initial trigger, the duration of a measure and a buffer with its subdivisions as inputs 
+and outputs phases, triggers, rates and sub-sample offsets.
 You can access the different outputs via their key from a dictionary.
 SchedulerBurst can be used for a language and server side hybrid approach for sub-sample accurate granulation.
 
@@ -17,10 +18,10 @@ argument::trig
 inital trigger
 
 argument::duration
-durations in seconds
+duration of the measure in seconds
 
-argument::cycles
-number of ramp cycles
+argument::bufNum
+buffer with the subdivisions of the measure
 
 returns:: phases, triggers, rates and subSampleOffsets.
 The outputs can be accessed via key from a dictionary (e.g. events[\phase], events[\trigger], events[\rate], events[\subSampleOffset])
@@ -38,7 +39,8 @@ code::
 
 	measure = SchedulerBurst.ar(
 		trig: initTrigger,
-		duration: \sustain.kr(0.01)
+		duration: \sustain.kr(0.01),
+		bufNum: LocalBuf.newFrom([1])
 	);
 
 	[
@@ -54,25 +56,15 @@ subsection::1.2) Sequence of Durations
 
 code::
 (
-var numOfSubDivs = 3;
-var arrayOfSubDivs = [5, 1, 3].normalizeSum;
-
-var getSubDivs = { |trig, arrayOfSubDivs, numOfSubDivs, duration|
-	var hasTriggered = PulseCount.ar(trig) > 0;
-	var subDiv = Ddup(2, Dseq(arrayOfSubDivs, numOfSubDivs)) * duration;
-	Duty.ar(subDiv, trig, subDiv) * hasTriggered;
-};
-
 {
-	var initTrigger, subDivs, events;
+	var initTrigger, events;
 
 	initTrigger = Trig1.ar(\trig.tr(1), SampleDur.ir);
-	subDivs = getSubDivs.(initTrigger, arrayOfSubDivs, numOfSubDivs, \sustain.kr(0.02));
 
 	events = SchedulerBurst.ar(
 		trig: initTrigger,
-		duration: subDivs,
-		cycles: numOfSubDivs
+		duration: \sustain.kr(0.02),
+		bufNum: LocalBuf.newFrom([5, 1, 3])
 	);
 
 	[
@@ -88,26 +80,16 @@ subsection::1.3) Sequence of Durations with Voice Allocation
 
 code::
 (
-var numOfSubDivs = 4;
-var arrayOfSubDivs = [5, 1, 8, 3].normalizeSum;
-
-var getSubDivs = { |trig, arrayOfSubDivs, numOfSubDivs, duration|
-	var hasTriggered = PulseCount.ar(trig) > 0;
-	var subDiv = Ddup(2, Dseq(arrayOfSubDivs, numOfSubDivs)) * duration;
-	Duty.ar(subDiv, trig, subDiv) * hasTriggered;
-};
-
 {
 	var numChannels = 5;
-	var initTrigger, subDivs, events, voices;
+	var initTrigger, events, voices;
 
 	initTrigger = Trig1.ar(\trig.tr(1), SampleDur.ir);
-	subDivs = getSubDivs.(initTrigger, arrayOfSubDivs, numOfSubDivs, \sustain.kr(0.02));
 
 	events = SchedulerBurst.ar(
 		trig: initTrigger,
-		duration: subDivs,
-		cycles: numOfSubDivs
+		duration: \sustain.kr(0.02),
+		bufNum: LocalBuf.newFrom([5, 1, 8, 3])
 	);
 
 	voices = VoiceAllocator.ar(
@@ -129,38 +111,20 @@ subsection::2.1) Sequence of Durations with Voice Allocation - SynthDef
 
 code::
 (
-var getSubDivs = { |trig, arrayOfSubDivs, numOfSubDivs, duration|
-	var hasTriggered = PulseCount.ar(trig) > 0;
-	var subDiv = Ddup(2, Dseq(arrayOfSubDivs, numOfSubDivs)) * duration;
-	Duty.ar(subDiv, trig, subDiv) * hasTriggered;
-};
-
 SynthDef(\burst, {
 
 	var numChannels = 8;
 
-	var initTrigger, subDivs, numOfSubDivs, arrayOfSubDivs;
-	var duration, events, voices;
+	var initTrigger, events, voices;
 	var grainPhases, grainWindows;
 	var sigs, sig;
 
 	initTrigger = Trig1.ar(\trig.tr(0), SampleDur.ir);
-	duration = \sustain.kr(1);
-
-	arrayOfSubDivs = \arrayOfSubDivs.kr(Array.fill(16, 1));
-	numOfSubDivs = \numOfSubDivs.kr(16);
-
-	subDivs = getSubDivs.(
-		initTrigger,
-		arrayOfSubDivs,
-		numOfSubDivs,
-		duration
-	);
 
 	events = SchedulerBurst.ar(
 		trig: initTrigger,
-		duration: subDivs,
-		cycles: numOfSubDivs
+		duration: \sustain.kr(1),
+		bufNum: \subDivsBuf.kr(0)
 	);
 
 	voices = VoiceAllocator.ar(
@@ -203,15 +167,14 @@ SynthDef(\burst, {
 subsection::2.2) Sequence of Durations with Voice Allocation - Pmono
 
 code::
+// load the subdivisions
 (
-var numOfSubDivs, arrayOfSubDivs;
-
 thisThread.randSeed = 1000;
+~subDivs = Array.fill(12, { 2 ** rrand(-1.0, 1.0) }).debug(\subDivs);
+~subDivsBuf = Buffer.loadCollection(s, ~subDivs);
+)
 
-numOfSubDivs = 12;
-arrayOfSubDivs = Array.fill(numOfSubDivs, { 2 ** rrand(-1.0, 1.0) } ).normalizeSum;
-arrayOfSubDivs.debug(\arrayOfSubDivs);
-
+(
 Pdef(\burst,
     Pmono(\burst,
 
@@ -224,8 +187,7 @@ Pdef(\burst,
 
         \time, Pfunc { |ev| ev.use { ~sustain.value } / thisThread.clock.tempo },
 
-        \arrayOfSubDivs, [arrayOfSubDivs],
-        \numOfSubDivs, numOfSubDivs,
+        \subDivsBuf, ~subDivsBuf,
 
         \amp, -15,
         \out, 0,
@@ -238,15 +200,16 @@ Pdef(\burst,
 subsection::2.2) Sequence of Durations with Voice Allocation - Routine
 
 code::
+// load several rhythms, their number of events can differ
 (
-var numOfSubDivs, arrayOfSubDivs;
+~rhythms = [
+	[3, 1, 2, 2, 1, 3],
+	[4, 2, 3, 1],
+	Array.geom(30, 1, 0.9)
+].collect{ |subDivs| Buffer.loadCollection(s, subDivs) };
+)
 
-thisThread.randSeed = 1000;
-
-numOfSubDivs = 12;
-arrayOfSubDivs = Array.fill(numOfSubDivs, { 2 ** rrand(-1.0, 1.0) } ).normalizeSum;
-arrayOfSubDivs.debug(\arrayOfSubDivs);
-
+(
 Routine({
 
     s.bind {
@@ -269,18 +232,21 @@ Routine({
 
     loop {
 
-        s.bind {
+        ~rhythms.do{ |subDivsBuf|
 
-            ~synth.set(
-                \trig, 1,
-                \sustain, 3.2,
-                \arrayOfSubDivs, arrayOfSubDivs,
-                \numOfSubDivs, numOfSubDivs,
-            );
+            s.bind {
+
+                ~synth.set(
+                    \trig, 1,
+                    \sustain, 2.4,
+                    \subDivsBuf, subDivsBuf
+                );
+
+            };
+
+            3.wait;
 
         };
-
-        4.wait;
 
     };
 

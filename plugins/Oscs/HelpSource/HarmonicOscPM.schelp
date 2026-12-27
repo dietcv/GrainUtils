@@ -19,8 +19,7 @@ table::
 ::
 
 The cyclic morph parameter moves continuously along this ring, linearly crossfading the route indices of neighbouring stations 
-with different handover states in between, so a ramp continuously reads through the whole ring.
-All four routes are traversed with a single depth control.
+with different handover states in between. All four routes are traversed with a single depth control.
 
 Each route is damped by a slope-tracking bandpass filter centred on the fundamental of its source oscillator.
 For the routes received by the carrier, the filter bandwidth is controlled by damping. For the routes received by the modulator, 

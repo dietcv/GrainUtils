@@ -118,13 +118,15 @@ struct VariableOversampling {
     VariableOversampling() = default;
 
     inline void upsample(float x, float* osBuffer, int osRatio) {
+        float tmp[1 << (MAX_STAGES - 1)];
         osBuffer[0] = x;
-
+        
         for (int stage = 0; (1 << stage) < osRatio; ++stage) {
             int count = 1 << stage;
-            for (int i = count - 1; i >= 0; --i) {
-                aiStages[stage].upsample(osBuffer[i], osBuffer[2 * i], osBuffer[2 * i + 1]);
-            }
+            for (int i = 0; i < count; ++i) 
+                tmp[i] = osBuffer[i];
+            for (int i = 0; i < count; ++i)
+                aiStages[stage].upsample(tmp[i], osBuffer[2 * i], osBuffer[2 * i + 1]);
         }
     }
 

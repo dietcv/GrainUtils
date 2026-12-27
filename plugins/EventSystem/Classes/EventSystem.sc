@@ -30,8 +30,11 @@ SchedulerCycle {
 // ===== SCHEDULER BURST =====
 
 SchedulerBurstUGen : MultiOutUGen {
-	*ar { |trig, duration, cycles = 1|
-		^this.multiNew('audio', trig, duration, cycles)
+	*ar { |trig, duration, bufNum|
+
+		if(bufNum.isNil) { Error("SchedulerBurst: Invalid subdivision buffer").throw };
+
+		^this.multiNew('audio', trig, duration, bufNum)
 	}
 
 	init { |... theInputs|
@@ -45,8 +48,8 @@ SchedulerBurstUGen : MultiOutUGen {
 }
 
 SchedulerBurst {
-	*ar { |trig, duration, cycles = 1|
-		var events = SchedulerBurstUGen.ar(trig, duration, cycles);
+	*ar { |trig, duration, bufNum|
+		var events = SchedulerBurstUGen.ar(trig, duration, bufNum);
 		^(
 			trigger: events[0],
 			rate: events[1],
@@ -91,24 +94,25 @@ VoiceAllocatorUGen : MultiOutUGen {
 	*ar { |numChannels, trig, rate, subSampleOffset|
 		^this.multiNew('audio', numChannels, trig, rate, subSampleOffset)
 	}
-
+ 
 	init { arg ... theInputs;
 		inputs = theInputs;
-		^this.initOutputs(inputs[0] * 3, rate);
+		^this.initOutputs(inputs[0] * 4, rate);
 	}
-
+ 
 	checkInputs {
 		^this.checkValidInputs
 	}
 }
-
+ 
 VoiceAllocator {
 	*ar { |numChannels, trig, rate, subSampleOffset|
 		var voices = VoiceAllocatorUGen.ar(numChannels, trig, rate, subSampleOffset);
 		^(
 			phases:   voices[0..numChannels - 1],
 			triggers: voices[numChannels..(2 * numChannels) - 1],
-			rates:    voices[(2 * numChannels)..(3 * numChannels) - 1]
+			gates:    voices[(2 * numChannels)..(3 * numChannels) - 1],
+			rates:    voices[(3 * numChannels)..(4 * numChannels) - 1]
 		);
 	}
 }

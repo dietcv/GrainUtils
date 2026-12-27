@@ -1,5 +1,6 @@
 #pragma once
 #include "SC_PlugIn.hpp"
+#include "BufferUtils.hpp"
 #include "Utils.hpp"
 #include <array>
 #include <algorithm>
@@ -208,65 +209,89 @@ struct SchedulerCycle {
 };
 
 // ===== SCHEDULER BURST =====
-
+ 
 struct SchedulerBurst {
     StepToTrig stepDetect;
-
-    double m_phaseScaled{0.0};          
-    double m_slope{0.0};          
-    bool m_hasTriggered{false};    
-   
+ 
+    double m_phaseScaled{0.0};
+    double m_slope{0.0};
+    bool m_hasTriggered{false};
+ 
     struct Output {
         bool trigger = false;
         float phase = 0.0f;
         float slope = 0.0f;
         float subSampleOffset = 0.0f;
     };
-   
-    Output process(bool initTrigger, float duration, int cycles, float sampleRate) {
+ 
+    template<int MaxSize>
+    Output process(bool initTrigger, float duration, const BufferUtils::BufData<MaxSize>& subDivs, float sampleRate) {
         Output output;
-    
+ 
         // Reset on new trigger
         if (initTrigger && duration > 0.0f) {
             reset();
             m_hasTriggered = true;
         }
-
-        // Calculate slope from duration
+ 
+        // Calculate slope of the measure from duration
         double safeDuration = sc_max(static_cast<double>(duration), 1.0 / sampleRate);
-        m_slope = 1.0 / (safeDuration * sampleRate);
-
+        double measureSlope = 1.0 / (safeDuration * sampleRate);
+ 
         // Process event if triggered
         if (m_hasTriggered) {
-
-            // 1. Clip scaled phase between 0 and cycles
-            m_phaseScaled = sc_clip(m_phaseScaled, 0.0, static_cast<double>(cycles));
-
+ 
+            // 1. Clip scaled phase between 0 and number of events
+            m_phaseScaled = sc_clip(m_phaseScaled, 0.0, static_cast<double>(subDivs.m_size));
+ 
             // 2. Derive trigger from step
             bool trigger = stepDetect.process(m_phaseScaled);
-
+ 
             // 3. Wrap scaled phase between 0 and 1
             double phase = sc_frac(m_phaseScaled);
-        
-            // 4. Calculate subsample offset
+ 
+            // 4. Latch slope for new event
+            if (trigger) {
+                int index = static_cast<int>(m_phaseScaled);
+                double subDiv = BufferUtils::peekNoInterpWrap(subDivs.m_data.data(), index, subDivs.m_size);
+ 
+                // A subdivision of 0 ends the measure
+                if (subDiv <= 0.0) {
+                    reset();
+                    return output;
+                }
+ 
+                // Scale slope of the measure by the reciprocal of the subdivision
+                double slope = sc_min(measureSlope / subDiv, 1.0);
+ 
+                // Continue the phase after the wrap with the new slope
+                if (m_slope > Utils::SAFE_DENOM_EPSILON) {
+                    phase *= slope / m_slope;
+                    m_phaseScaled = index + phase;
+                }
+ 
+                m_slope = slope;
+            }
+ 
+            // 5. Calculate subsample offset
             double subSampleOffset = 0.0;
             if (trigger && m_slope > Utils::SAFE_DENOM_EPSILON) {
                 subSampleOffset = phase / m_slope;
             }
-        
-            // 5. Prepare output
+ 
+            // 6. Prepare output
             output.trigger = trigger;
             output.phase = static_cast<float>(phase);
             output.slope = static_cast<float>(m_slope);
             output.subSampleOffset = static_cast<float>(subSampleOffset);
-            
-            // 6. Increment phase
+ 
+            // 7. Increment phase
             m_phaseScaled += m_slope;
         }
-    
+ 
         return output;
     }
-   
+ 
     void reset() {
         m_phaseScaled = 0.0;
         m_slope = 0.0;
@@ -276,7 +301,7 @@ struct SchedulerBurst {
 };
 
 // ===== SCHEDULER BANK =====
-
+ 
 template<int MaxChannels>
 struct SchedulerBank {
     std::array<SchedulerCycle, MaxChannels> m_schedulers{};
@@ -312,30 +337,24 @@ struct SchedulerBank {
         fieldCos /= static_cast<double>(numChannels);
         fieldSin /= static_cast<double>(numChannels);
  
-        // 4. Calculate reference critical coupling
-        double criticalCoupling = static_cast<double>(spread) * 2.0 / Utils::PI;
- 
-        // 5. Calculate coupling strength
-        double k = (static_cast<double>(couple) * 2.0) * criticalCoupling;
- 
         for (int ch = 0; ch < numChannels; ++ch) {
  
-            // 6. Spread natural rates uniformly in log2 space
+            // 4. Spread natural rates uniformly in log2 space
             double position = static_cast<double>(ch) / static_cast<double>(numChannels - 1) - 0.5;
             double rateNatural = static_cast<double>(rate) * std::exp2(static_cast<double>(spread) * position);
  
-            // 7. Calculate mean-field interaction
+            // 5. Calculate mean-field interaction
             double theta = Utils::TWO_PI * phases[ch];
             double pull = fieldSin * std::cos(theta) - fieldCos * std::sin(theta);
  
-            // 8. Apply coupling in log2 rate space
-            double rateCoupled = rateNatural * std::exp2(k * pull);
+            // 6. Apply coupling in log2 rate space
+            double rateCoupled = rateNatural * std::exp2(static_cast<double>(couple) * pull);
             float rateClipped = sc_clip(static_cast<float>(rateCoupled), 0.0f, sampleRate * 0.49f);
  
-            // 9. Process scheduler
+            // 7. Process scheduler
             auto event = m_schedulers[ch].process(rateClipped, false, sampleRate);
  
-            // 10. Prepare outputs
+            // 8. Prepare outputs
             output.triggers[ch] = event.trigger;
             output.phases[ch] = event.phase;
             output.slopes[ch] = event.slope;

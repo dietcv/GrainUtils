@@ -2,6 +2,7 @@
 #include "SC_PlugIn.hpp"
 #include "Utils.hpp"
 #include "EventUtils.hpp"
+#include "BufferUtils.hpp"
 
 // ===== SCHEDULER CYCLE =====
 
@@ -38,31 +39,35 @@ private:
 };
 
 // ===== SCHEDULER BURST =====
-
+ 
 class SchedulerBurst : public SCUnit {
 public:
     SchedulerBurst();
     ~SchedulerBurst();
-
+ 
 private:
     void next(int nSamples);
     
+    // Constants
+    static constexpr int MAX_EVENTS = 1024;
+ 
     // Constants cached at construction
     const float m_sampleRate;
     
     // Core processing
     EventUtils::IsTrigger m_initTrigger;
+    BufferUtils::BufUnit m_bufUnit;
+    BufferUtils::BufData<MAX_EVENTS> m_subDivs;
     EventUtils::SchedulerBurst m_scheduler;
-
+ 
     // Audio rate flags
     bool isInitTriggerAudioRate;
     bool isDurationAudioRate;
-    bool isCyclesAudioRate;
     
     enum InputParams {
         InitTrigger,
         Duration,
-        Cycles
+        BufNum
     };
     
     enum Outputs {
@@ -145,7 +150,7 @@ private:
         SubSampleOffset
     };
    
-    // Outputs: numChannels phases and triggers
+    // Outputs: numChannels phases, triggers, gates and rates
     // Output indices are calculated dynamically based on m_numChannels
 };
 

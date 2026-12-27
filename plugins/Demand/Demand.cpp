@@ -35,12 +35,12 @@ void Durn::next(int nSamples) {
         // Get and cache parameters
         float chanceParam = DEMANDINPUT_A(Chance, nSamples);
         if (!sc_isnan(chanceParam)) {
-            m_chance = chanceParam;
+            m_chance = sc_clip(chanceParam, 0.0f, 1.0f);
         }
 
         float sizeParam = DEMANDINPUT_A(Size, nSamples);
         if (!sc_isnan(sizeParam)) {
-            m_size = static_cast<int>(sizeParam);
+            m_size = sc_clip(static_cast<int>(sizeParam), 1, MAX_DECK_SIZE);
         }
     
         // Draw from urn

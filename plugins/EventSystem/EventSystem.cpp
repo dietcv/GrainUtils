@@ -58,27 +58,30 @@ void SchedulerCycle::next(int nSamples) {
 }
 
 // ===== SCHEDULER BURST =====
-
+ 
 SchedulerBurst::SchedulerBurst() : 
     m_sampleRate(static_cast<float>(sampleRate()))
 {
     // Check which inputs are audio-rate
     isInitTriggerAudioRate = isAudioRateIn(InitTrigger);
     isDurationAudioRate = isAudioRateIn(Duration);
-    isCyclesAudioRate = isAudioRateIn(Cycles);
     
     // Set calc function & compute initial sample
     set_calc_function<SchedulerBurst, &SchedulerBurst::next>();
-
+ 
     // Reset state after priming
     m_scheduler.reset();
     m_initTrigger.reset();
 }
-
+ 
 SchedulerBurst::~SchedulerBurst() = default;
-
-void SchedulerBurst::next(int nSamples) {   
-
+ 
+void SchedulerBurst::next(int nSamples) {
+ 
+    // Buffer with the subdivisions of the measure
+    const SndBuf* buf = m_bufUnit.update(this, mWorld, nSamples, in0(BufNum));
+    if (!buf) return;
+ 
     // Output pointers
     float* triggerOut = out(Trigger);
     float* rateOut = out(RateLatched);
@@ -92,20 +95,22 @@ void SchedulerBurst::next(int nSamples) {
             m_initTrigger.process(in(InitTrigger)[i]) : 
             m_initTrigger.process(in0(InitTrigger));
         
-        // Get current parameter values (no interpolation - latched per trigger)
+        // Get current parameter values (no interpolation - latched per measure)
         float duration = isDurationAudioRate ? 
             sc_max(in(Duration)[i], 0.0f) : 
             sc_max(in0(Duration), 0.0f);
-        
-        int cycles = isCyclesAudioRate ? 
-            sc_max(static_cast<int>(in(Cycles)[i]), 1) : 
-            sc_max(static_cast<int>(in0(Cycles)), 1);
-        
+ 
+        // Store and normalize subdivisions for new measure
+        if (initTrigger && duration > 0.0f) {
+            m_subDivs.store(buf);
+            m_subDivs.normalizeSum();
+        }
+ 
         // Process event scheduler
         auto event = m_scheduler.process(
             initTrigger,
             duration,
-            cycles,
+            m_subDivs,
             m_sampleRate
         );
         
@@ -228,11 +233,12 @@ void VoiceAllocator::next(int nSamples) {
             m_sampleRate
         );
 
-        // Output phases, triggers and rates
+        // Output phases, triggers, gates and rates
         for (int ch = 0; ch < m_numChannels; ++ch) {
             out(ch)[i] = static_cast<float>(voices.phases[ch]);
             out(m_numChannels + ch)[i] = voices.triggers[ch];
-            out(2 * m_numChannels + ch)[i] = voices.slopes[ch] * m_sampleRate;
+            out(2 * m_numChannels + ch)[i] = voices.gates[ch];
+            out(3 * m_numChannels + ch)[i] = voices.slopes[ch] * m_sampleRate;
         }
     }
 }

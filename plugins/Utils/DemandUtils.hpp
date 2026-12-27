@@ -58,7 +58,7 @@ namespace DemandUtils {
             }
             
             // Prevent repeats across cycle boundaries
-            if (m_position == 0 && m_deck[0] == m_lastDrawn) {
+            if (m_size > 1 && m_position == 0 && m_deck[0] == m_lastDrawn) {
                 int remaining = m_size - 1;
                 int swapOffset = rgen.irand(remaining);
                 std::swap(m_deck[0], m_deck[1 + swapOffset]);

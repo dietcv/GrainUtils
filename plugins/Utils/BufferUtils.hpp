@@ -1,5 +1,7 @@
 #pragma once
 #include "SC_PlugIn.hpp"
+#include "Utils.hpp"
+#include <array>
 #include <limits>
 
 extern InterfaceTable* ft;
@@ -47,6 +49,76 @@ inline float peekCubicInterp(const float* buffer, float phase, int mask) {
     
     return cubicinterp(fracPart, a, b, c, d);
 }
+
+// No-interpolation peek with wrapping - (for any size)
+inline float peekNoInterpWrap(const float* buffer, int index, int bufSize) {
+    const int wrappedIndex = sc_wrap(index, 0, bufSize - 1);
+    return buffer[wrappedIndex];
+}
+ 
+// Linear interpolation peek with wrapping - (for any size)
+inline float peekLinearInterpWrap(const float* buffer, float phase, int bufSize) {
+ 
+    const int intPart = static_cast<int>(phase);
+    const float fracPart = phase - static_cast<float>(intPart);
+    
+    const int idx1 = sc_wrap(intPart, 0, bufSize - 1);
+    const int idx2 = sc_wrap(intPart + 1, 0, bufSize - 1);
+    
+    const float a = buffer[idx1];
+    const float b = buffer[idx2];
+    
+    return lininterp(fracPart, a, b);
+}
+ 
+// Cubic interpolation peek with wrapping - (for any size)
+inline float peekCubicInterpWrap(const float* buffer, float phase, int bufSize) {
+    
+    const int intPart = static_cast<int>(phase);
+    const float fracPart = phase - static_cast<float>(intPart);
+    
+    const int idx0 = sc_wrap(intPart - 1, 0, bufSize - 1);
+    const int idx1 = sc_wrap(intPart, 0, bufSize - 1);
+    const int idx2 = sc_wrap(intPart + 1, 0, bufSize - 1);
+    const int idx3 = sc_wrap(intPart + 2, 0, bufSize - 1);
+    
+    const float a = buffer[idx0];
+    const float b = buffer[idx1];
+    const float c = buffer[idx2];
+    const float d = buffer[idx3];
+    
+    return cubicinterp(fracPart, a, b, c, d);
+}
+
+// ===== BUFFER DATA =====
+ 
+template<int MaxSize>
+struct BufData {
+    std::array<float, MaxSize> m_data{};
+    int m_size{0};
+ 
+    // Store data from a buffer
+    void store(const SndBuf* buf) {
+        m_size = sc_min(static_cast<int>(buf->frames), MaxSize);
+        for (int i = 0; i < m_size; ++i) {
+            m_data[i] = buf->data[i * buf->channels];
+        }
+    }
+ 
+    // Scale data to a sum of 1
+    void normalizeSum() {
+        double sum = 0.0;
+        for (int i = 0; i < m_size; ++i) {
+            sum += m_data[i];
+        }
+ 
+        if (sum > Utils::SAFE_DENOM_EPSILON) {
+            for (int i = 0; i < m_size; ++i) {
+                m_data[i] = static_cast<float>(m_data[i] / sum);
+            }
+        }
+    }
+};
 
 // ===== BUFFER ALLOCATION =====
 
